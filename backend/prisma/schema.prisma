@@ -1,0 +1,225 @@
+// Prisma schema for Shiksha Flow
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  TEACHER
+  STUDENT
+}
+
+enum FacultyType {
+  REGULAR
+  GUEST
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LeaveType {
+  SPECIFIC_SLOT
+  FULL_DAY
+  MULTIPLE_DAYS
+}
+
+model Department {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  degrees   Degree[]
+  users     User[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("departments")
+}
+
+model Degree {
+  id           Int             @id @default(autoincrement())
+  name         String          // e.g. "B.Sc", "MCA"
+  departmentId Int
+  department   Department      @relation(fields: [departmentId], references: [id])
+  classes      AcademicClass[]
+  subjects     Subject[]       // Subjects belonging to this degree
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("degrees")
+}
+
+model AcademicClass {
+  id        Int      @id @default(autoincrement())
+  semester  Int
+  type      String?  // Odd, Even
+  section   String   // A, B, C, D, E, F, G, H
+  name      String?  // Optional name
+  degreeId  Int?
+  degree    Degree?  @relation(fields: [degreeId], references: [id])
+
+  // Relations
+  assignments SubjectTeacherAssignment[]
+  timetable   TimetableEntry[]
+  subjects    Subject[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([semester, section, degreeId])
+  @@map("academic_classes")
+}
+
+model User {
+  id            Int      @id @default(autoincrement())
+  email         String   @unique
+  password      String
+  name          String
+  role          Role     @default(TEACHER)
+  departmentId  Int?
+  department    Department? @relation(fields: [departmentId], references: [id])
+  avatar        String?
+  semester      Int?
+  section       String?
+  facultyType   FacultyType? @default(REGULAR)
+  expertise     String? // Comma-separated strings
+
+  // Relations
+  timetableEntries TimetableEntry[] @relation("TeacherTimetable")
+  leaveRequests    LeaveRequest[]   @relation("TeacherLeaves")
+  substitutions    LeaveRequest[]   @relation("SubstituteLeaves")
+  notifications    Notification[]
+  availability     TeacherAvailability?
+  assignments      SubjectTeacherAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("users")
+}
+
+model Subject {
+  id           Int      @id @default(autoincrement())
+  name         String
+  code         String   @unique
+  type         String   // Theory, Lab, Break, Other
+  semester     Int?
+  weeklyTheory Int      @default(3)
+  weeklyLab    Int      @default(1)
+  
+  degreeId     Int?
+  classId      Int?
+
+  // Relations
+  degree       Degree?        @relation(fields: [degreeId], references: [id])
+  class        AcademicClass? @relation(fields: [classId], references: [id])
+  timetableEntries TimetableEntry[]
+  assignments      SubjectTeacherAssignment[]
+
+  @@map("subjects")
+}
+
+model SubjectTeacherAssignment {
+  id         Int      @id @default(autoincrement())
+  semester   Int
+  section    String
+  teacherId  Int
+  subjectId  Int
+  classId    Int?
+
+  class      AcademicClass? @relation(fields: [classId], references: [id])
+  teacher    User     @relation(fields: [teacherId], references: [id])
+  subject    Subject  @relation(fields: [subjectId], references: [id])
+
+  @@map("subject_teacher_assignments")
+}
+
+model TimeSlot {
+  id        Int      @id @default(autoincrement())
+  label     String   // e.g. "10:30 - 11:30"
+  period    Int
+  slot      String   // morning, lunch, afternoon
+
+  // Relations
+  timetableEntries TimetableEntry[]
+
+  @@map("time_slots")
+}
+
+model TimetableEntry {
+  id         Int      @id @default(autoincrement())
+  day        String   // Monday, Tuesday, etc.
+  room       String
+  semester   Int
+  section    String
+  classId    Int?
+
+  // FKs
+  teacherId  Int?
+  subjectId  Int
+  periodId   Int
+
+  // Relations
+  class      AcademicClass? @relation(fields: [classId], references: [id])
+  teacher    User?    @relation("TeacherTimetable", fields: [teacherId], references: [id])
+  subject    Subject  @relation(fields: [subjectId], references: [id])
+  timeSlot   TimeSlot @relation(fields: [periodId], references: [id])
+
+  @@map("timetable_entries")
+}
+
+model LeaveRequest {
+  id           Int         @id @default(autoincrement())
+  type         LeaveType
+  startDate    DateTime
+  endDate      DateTime
+  reason       String
+  status       LeaveStatus @default(PENDING)
+  periods      String?     // JSON or comma separated period ids
+
+  // FKs
+  teacherId    Int
+  substituteId Int?
+
+  // Relations
+  teacher      User        @relation("TeacherLeaves", fields: [teacherId], references: [id])
+  substitute   User?       @relation("SubstituteLeaves", fields: [substituteId], references: [id])
+
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@map("leave_requests")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  message   String
+  type      String   // leave_request, substitution, schedule_change
+  read      Boolean  @default(false)
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@map("notifications")
+}
+
+model TeacherAvailability {
+  id        Int      @id @default(autoincrement())
+  teacherId Int      @unique
+  slot      String   // full, morning, afternoon
+  days      String   // Comma-separated days
+
+  teacher   User     @relation(fields: [teacherId], references: [id])
+
+  @@map("teacher_availabilities")
+}
